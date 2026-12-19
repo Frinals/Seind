@@ -1,0 +1,216 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  line-height: 1.5;
+  font-weight: 400;
+
+  color-scheme: light;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+  min-height: 100vh;
+}
+
+@layer base {
+  :root {
+    --background: 210 40% 98%;
+    --foreground: 222 47% 11%;
+    --card: 0 0% 100%;
+    --card-foreground: 222 47% 11%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 222 47% 11%;
+    --primary: 217 91% 60%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 210 40% 96%;
+    --secondary-foreground: 222 47% 11%;
+    --muted: 210 40% 96%;
+    --muted-foreground: 215 16% 47%;
+    --accent: 210 40% 94%;
+    --accent-foreground: 222 47% 11%;
+    --destructive: 0 84% 60%;
+    --destructive-foreground: 0 0% 100%;
+    --success: 142 72% 45%;
+    --success-foreground: 0 0% 100%;
+    --warning: 38 92% 50%;
+    --warning-foreground: 0 0% 15%;
+    --border: 214 32% 91%;
+    --input: 214 32% 91%;
+    --ring: 217 91% 60%;
+    --radius: 0.75rem;
+  }
+  .dark {
+    --background: 222 47% 7%;
+    --foreground: 214 32% 98%;
+    --card: 222 47% 11%;
+    --card-foreground: 214 32% 98%;
+    --popover: 222 47% 11%;
+    --popover-foreground: 214 32% 98%;
+    --primary: 217 91% 65%;
+    --primary-foreground: 222 47% 7%;
+    --secondary: 217 33% 17%;
+    --secondary-foreground: 214 32% 98%;
+    --muted: 217 33% 17%;
+    --muted-foreground: 215 20% 65%;
+    --accent: 217 33% 20%;
+    --accent-foreground: 214 32% 98%;
+    --destructive: 0 72% 55%;
+    --destructive-foreground: 0 0% 100%;
+    --success: 142 69% 48%;
+    --success-foreground: 0 0% 100%;
+    --warning: 38 92% 55%;
+    --warning-foreground: 0 0% 10%;
+    --border: 217 33% 20%;
+    --input: 217 33% 20%;
+    --ring: 217 91% 65%;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+}
+
+@layer utilities {
+  .glass {
+    @apply bg-white/80 dark:bg-slate-900/80 backdrop-blur-xl border border-white/40 dark:border-white/10;
+  }
+  .glass-strong {
+    @apply bg-white/95 dark:bg-slate-900/95 backdrop-blur-2xl border border-white/50 dark:border-white/10;
+  }
+  .shadow-soft {
+    box-shadow:
+      0 4px 6px -1px rgb(15 23 42 / 0.06),
+      0 10px 30px -5px rgb(15 23 42 / 0.12);
+  }
+  .shadow-float {
+    box-shadow:
+      0 8px 20px -4px rgb(15 23 42 / 0.12),
+      0 20px 50px -10px rgb(15 23 42 / 0.2);
+  }
+  .dark .shadow-soft {
+    box-shadow:
+      0 4px 6px -1px rgb(0 0 0 / 0.4),
+      0 10px 30px -5px rgb(0 0 0 / 0.5);
+  }
+  .dark .shadow-float {
+    box-shadow:
+      0 8px 20px -4px rgb(0 0 0 / 0.5),
+      0 20px 50px -10px rgb(0 0 0 / 0.7);
+  }
+  .scrollbar-none {
+    scrollbar-width: none;
+  }
+  .scrollbar-none::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/* ---------- Mapbox theming & marker styles ---------- */
+
+.mapboxgl-map {
+  font: inherit;
+}
+
+.mapboxgl-popup-content {
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.mapboxgl-popup-close-button {
+  font-size: 18px;
+  color: hsl(var(--muted-foreground));
+  padding: 6px 10px;
+  border-radius: 8px;
+}
+
+.mapboxgl-popup-close-button:hover {
+  background: hsl(var(--accent));
+  color: hsl(var(--foreground));
+}
+
+.dark .mapboxgl-ctrl-group {
+  background: rgba(15, 23, 42, 0.85) !important;
+  backdrop-filter: blur(12px);
+}
+
+.dark .mapboxgl-ctrl-group button .mapboxgl-ctrl-icon {
+  filter: invert(1);
+}
+
+.map-marker {
+  background: transparent;
+  border: none;
+}
+
+.map-marker button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 9999px;
+  border: 2.5px solid white;
+  color: white;
+  font-weight: 600;
+  font-size: 14px;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgb(15 23 42 / 0.3);
+  transition: transform 0.15s ease;
+}
+
+.map-marker button:hover {
+  transform: scale(1.1);
+}
+
+.map-marker.me button {
+  width: 34px;
+  height: 34px;
+  border-color: hsl(var(--primary));
+  background: hsl(var(--primary)) !important;
+}
+
+.map-marker.me::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 34px;
+  height: 34px;
+  margin: -17px 0 0 -17px;
+  border-radius: 9999px;
+  background: hsl(var(--primary) / 0.5);
+  animation: pulse-ring 1.8s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+  pointer-events: none;
+}
+
+/* Skeleton shimmer */
+.skeleton-shimmer {
+  background-image: linear-gradient(
+    90deg,
+    hsl(var(--muted)) 0%,
+    hsl(var(--accent)) 40%,
+    hsl(var(--muted)) 80%
+  );
+  background-size: 400px 100%;
+  animation: shimmer 1.4s linear infinite;
+}
