@@ -39,48 +39,37 @@ export function useFriends(currentUserId: string): UseFriendsResult {
 
   const loadProfiles = useCallback(async (ids: string[]) => {
     if (ids.length === 0) return;
-
     const { data, error: profError } = await supabase
       .from('profiles')
       .select('*')
       .in('id', ids);
-
     if (profError) {
       console.error('loadProfiles error:', profError);
       return;
     }
-
     const rows = (data ?? []) as Profile[];
     if (rows.length === 0) return;
-
     setProfiles((prev) => {
       const next = { ...prev };
-      for (const p of rows) {
-        next[p.id] = p;
-      }
+      for (const p of rows) next[p.id] = p;
       return next;
     });
   }, []);
 
   const loadLocations = useCallback(async (ids: string[]) => {
     if (ids.length === 0) return;
-
     const { data, error: locError } = await supabase
       .from('locations')
       .select('*')
       .in('user_id', ids);
-
     if (locError) {
       console.error('loadLocations error:', locError);
       return;
     }
-
     const rows = (data ?? []) as LocationRow[];
     setLocations((prev) => {
       const next = { ...prev };
-      for (const loc of rows) {
-        next[loc.user_id] = loc;
-      }
+      for (const loc of rows) next[loc.user_id] = loc;
       return next;
     });
   }, []);
@@ -134,13 +123,11 @@ export function useFriends(currentUserId: string): UseFriendsResult {
     setLoading(false);
   }, [loadLocations, loadProfiles]);
 
-  // Первичная загрузка
   useEffect(() => {
     setLoading(true);
     void loadAll();
   }, [loadAll]);
 
-  // Realtime: друзья, заявки, профили и координаты
   useEffect(() => {
     const userId = userIdRef.current;
     if (!userId) return;
@@ -173,7 +160,6 @@ export function useFriends(currentUserId: string): UseFriendsResult {
           }
 
           if (!newRow?.user_id) return;
-
           const loc = newRow as LocationRow;
           setLocations((prev) => ({
             ...prev,
@@ -193,11 +179,7 @@ export function useFriends(currentUserId: string): UseFriendsResult {
           }));
         }
       )
-      .subscribe((status) => {
-        if (status === 'CHANNEL_ERROR') {
-          console.error('Realtime channel error');
-        }
-      });
+      .subscribe();
 
     return () => {
       void supabase.removeChannel(channel);
@@ -210,20 +192,15 @@ export function useFriends(currentUserId: string): UseFriendsResult {
         .from('friendships')
         .update({ status: 'accepted' })
         .eq('id', friendshipId);
-
       if (updError) {
-        console.error('acceptRequest error:', updError);
         setError('Не удалось принять заявку.');
         return;
       }
-
       setFriendships((prev) =>
         prev.map((f) =>
           f.id === friendshipId ? { ...f, status: 'accepted' } : f
         )
       );
-
-      // Подгрузим локацию нового друга
       const row = friendships.find((f) => f.id === friendshipId);
       if (row) {
         const otherId =
@@ -241,13 +218,10 @@ export function useFriends(currentUserId: string): UseFriendsResult {
       .from('friendships')
       .delete()
       .eq('id', friendshipId);
-
     if (delError) {
-      console.error('declineRequest error:', delError);
       setError('Не удалось отклонить заявку.');
       return;
     }
-
     setFriendships((prev) => prev.filter((f) => f.id !== friendshipId));
   }, []);
 
@@ -257,23 +231,18 @@ export function useFriends(currentUserId: string): UseFriendsResult {
         .from('friendships')
         .delete()
         .eq('id', friendshipId);
-
       if (delError) {
-        console.error('removeFriend error:', delError);
         setError('Не удалось удалить друга.');
         return;
       }
-
       const row = friendships.find((f) => f.id === friendshipId);
       setFriendships((prev) => prev.filter((f) => f.id !== friendshipId));
-
       if (row) {
         const otherId =
           row.requester_id === userIdRef.current
             ? row.addressee_id
             : row.requester_id;
         setLocations((prev) => {
-          if (!(otherId in prev)) return prev;
           const next = { ...prev };
           delete next[otherId];
           return next;
@@ -288,7 +257,6 @@ export function useFriends(currentUserId: string): UseFriendsResult {
     await loadAll();
   }, [loadAll]);
 
-  // Приводим к типам из lib/types.ts (friendshipId, since, createdAt)
   const friends = useMemo<FriendWithMeta[]>(() => {
     const userId = userIdRef.current;
     return friendships
