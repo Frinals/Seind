@@ -257,23 +257,30 @@ export function useFriends(currentUserId: string): UseFriendsResult {
     await loadAll();
   }, [loadAll]);
 
+  // ✅ Приводим к FriendWithMeta без null: друзья без локации пропускаются
   const friends = useMemo<FriendWithMeta[]>(() => {
     const userId = userIdRef.current;
-    return friendships
-      .filter((f) => f.status === 'accepted')
-      .map((f) => {
-        const otherId =
-          f.requester_id === userId ? f.addressee_id : f.requester_id;
-        const profile = profiles[otherId];
-        if (!profile) return null;
-        return {
-          friendshipId: f.id,
-          since: f.created_at,
-          profile,
-          location: locations[otherId] ?? null,
-        };
-      })
-      .filter((v): v is FriendWithMeta => v !== null);
+    const result: FriendWithMeta[] = [];
+
+    for (const f of friendships) {
+      if (f.status !== 'accepted') continue;
+
+      const otherId =
+        f.requester_id === userId ? f.addressee_id : f.requester_id;
+      const profile = profiles[otherId];
+      const location = locations[otherId];
+
+      if (!profile || !location) continue;
+
+      result.push({
+        friendshipId: f.id,
+        since: f.created_at,
+        profile,
+        location,
+      });
+    }
+
+    return result;
   }, [friendships, profiles, locations]);
 
   const incoming = useMemo<FriendRequest[]>(() => {
