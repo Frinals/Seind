@@ -110,7 +110,7 @@ function createCirclePolygon(
   };
 }
 
-export default function MapView({
+export function MapView({
   friends,
   me,
   onRecenter,
@@ -179,7 +179,6 @@ export default function MapView({
     }
   }, []);
 
-  // Инициализация карты
   useEffect(() => {
     if (!containerRef.current) return;
 
@@ -195,8 +194,7 @@ export default function MapView({
       ? [meDataRef.current.longitude, meDataRef.current.latitude]
       : [37.6173, 55.7558];
 
-    const initialStyle =
-      theme === 'dark' ? DARK_STYLE : LIGHT_STYLE;
+    const initialStyle = theme === 'dark' ? DARK_STYLE : LIGHT_STYLE;
     styleNameRef.current = initialStyle;
 
     const map = new mapboxgl.Map({
@@ -273,10 +271,8 @@ export default function MapView({
       meMarkerRef.current = null;
       setMapReady(false);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [updateAccuracyLayer]);
+  }, [theme, updateAccuracyLayer]);
 
-  // Автоцентрирование при первом получении геолокации
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady || !me || hasAutoCenteredRef.current) return;
@@ -288,7 +284,6 @@ export default function MapView({
     });
   }, [me, mapReady]);
 
-  // Смена стиля: тема / спутник
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
@@ -304,7 +299,6 @@ export default function MapView({
     map.setStyle(nextStyle);
   }, [theme, satellite, mapReady]);
 
-  // Свой маркер + круг точности
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
@@ -364,7 +358,6 @@ export default function MapView({
     updateAccuracyLayer(map);
   }, [me, mapReady, updateAccuracyLayer]);
 
-  // Маркеры друзей
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
@@ -379,7 +372,6 @@ export default function MapView({
       }
     });
 
-    // Удаляем тех, кто пропал или скрыл локацию
     for (const [id, marker] of markersRef.current) {
       if (!withLoc.has(id)) {
         marker.remove();
@@ -461,7 +453,6 @@ export default function MapView({
 
       wrapper.appendChild(btn);
 
-      // Popup
       const popupEl = document.createElement('div');
       popupEl.style.cssText = `
         padding: 10px 12px;
@@ -550,7 +541,6 @@ export default function MapView({
     }
   }, [friends, me, mapReady]);
 
-  // Перелёт к выбранной точке
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady || !recenterTarget) return;
@@ -562,7 +552,6 @@ export default function MapView({
     });
   }, [recenterTarget, mapReady]);
 
-  // Показать всех друзей
   const handleFitAll = () => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
@@ -617,8 +606,8 @@ export default function MapView({
         </h2>
         <p style={{ maxWidth: 420, color: '#cbd5e1', fontSize: 14, lineHeight: 1.5 }}>
           {mapError === 'missing-token'
-            ? 'Не задан токен Mapbox. Добавьте VITE_MAPBOX_TOKEN в секреты GitHub Actions (Settings → Secrets and variables → Actions).'
-            : 'Токен Mapbox недействителен или не имеет доступа. Проверьте VITE_MAPBOX_TOKEN в секретах репозитория.'}
+            ? 'Не задан токен Mapbox. Добавьте VITE_MAPBOX_TOKEN в секреты GitHub Actions.'
+            : 'Токен Mapbox недействителен. Проверьте VITE_MAPBOX_TOKEN в секретах репозитория.'}
         </p>
       </div>
     );
@@ -645,12 +634,8 @@ export default function MapView({
         }
       `}</style>
 
-      <div
-        ref={containerRef}
-        className="h-full min-h-[100dvh] w-full"
-      />
+      <div ref={containerRef} className="h-full min-h-[100dvh] w-full" />
 
-      {/* Загрузка карты */}
       {loading && (
         <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center bg-background/70 backdrop-blur-sm">
           <div className="flex items-center gap-2 rounded-full bg-background/95 px-4 py-2 text-sm font-medium shadow-lg">
@@ -660,7 +645,6 @@ export default function MapView({
         </div>
       )}
 
-      {/* Ошибка загрузки стиля/сети */}
       {mapError && mapError !== 'missing-token' && mapError !== 'invalid-token' && (
         <div className="pointer-events-none absolute inset-x-4 top-24 z-20 flex items-center gap-2 rounded-2xl bg-destructive/90 px-4 py-2.5 text-sm text-destructive-foreground shadow-lg">
           <AlertTriangle className="h-4 w-4 shrink-0" />
@@ -668,7 +652,6 @@ export default function MapView({
         </div>
       )}
 
-      {/* Кнопки управления */}
       <div
         className="absolute right-4 z-10 flex flex-col gap-2"
         style={{
@@ -711,3 +694,5 @@ export default function MapView({
     </div>
   );
 }
+
+export default MapView;
