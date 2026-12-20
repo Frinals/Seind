@@ -1,13 +1,24 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { toast } from 'sonner';
+import { useCallback, useEffect, useState } from 'react';
 import { supabase } from '../lib/supabase';
-import type {
-  Friendship,
-  FriendWithMeta,
-  FriendRequest,
-  LocationRow,
-  Profile,
-} from '../lib/types';
+import type { Profile, LocationRow } from '../lib/types';
+
+export interface FriendWithMeta {
+  friendship_id: string;
+  profile: Profile;
+  location: LocationRow | null;
+}
+
+export interface FriendRequest {
+  id: string;
+  profile: Profile;
+}
+
+interface FriendshipRow {
+  id: string;
+  requester_id: string;
+  addressee_id: string;
+  status: string;
+}
 
 interface UseFriendsResult {
   friends: FriendWithMeta[];
@@ -15,271 +26,245 @@ interface UseFriendsResult {
   outgoing: FriendRequest[];
   loading: boolean;
   error: string | null;
-  acceptRequest: (friendshipId: string) => Promise<void>;
-  declineRequest: (friendshipId: string) => Promise<void>;
-  removeFriend: (friendshipId: string) => Promise<void>;
+  acceptRequest: (requestId: string) => Promise<void>;
+  declineRequest: (requestId: string) => Promise<void>;
+  removeFriend: (friendIdOrFriendshipId: string) => Promise<void>;
 }
 
-interface ProfileMap {
-  [id: string]: Profile;
-}
-
-export function useFriends(currentUserId: string): UseFriendsResult {
-  const [friendships, setFriendships] = useState<Friendship[]>([]);
-  const [profiles, setProfiles] = useState<ProfileMap>({});
+export function useFriends(userId: string | null | undefined): UseFriendsResult {
+  const [friends, setFriends] = useState<FriendWithMeta[]>([]);
+  const [incoming, setIncoming] = useState<FriendRequest[]>([]);
+  const [outgoing, setOutgoing] = useState<FriendRequest[]>([]);
   const [locations, setLocations] = useState<Record<string, LocationRow>>({});
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
-  const handledRef = useRef(new Set<string>());
 
-  const profilesRef = useRef<ProfileMap>({});
-  profilesRef.current = profiles;
-
-  const loadProfiles = useCallback(async (ids: string[]) => {
-    const missing = ids.filter((id) => !profilesRef.current[id]);
-    if (missing.length === 0) return;
-    const { data, error: err } = await supabase
-      .from('profiles')
-      .select('*')
-      .in('id', missing);
-    if (err) {
-      console.error('Failed to load profiles', err);
+  const loadAll = useCallback(async () => {
+    if (!userId) {
+      setFriends([]);
+      setIncoming([]);
+      setOutgoing([]);
+      setLocations({});
+      setLoading(false);
       return;
     }
-    setProfiles((prev) => {
-      const next = { ...prev };
-      ((data as Profile[]) ?? []).forEach((p) => {
-        next[p.id] = p;
-      });
-      return next;
-    });
-  }, []);
 
-  useEffect(() => {
-    let cancelled = false;
+    setLoading(true);
+    setError(null);
 
-    const loadAll = async () => {
-      setLoading(true);
-      setError(null);
-
-      const { data: friendshipData, error: fError } = await supabase
+    try {
+      // 1. Загружаем все связи пользователя
+      const { data: friendships, error: fsError } = await supabase
         .from('friendships')
-        .select('*')
-        .or(`requester_id.eq.${currentUserId},addressee_id.eq.${currentUserId}`);
+        .select('id, requester_id, addressee_id, status')
+        .or(`requester_id.eq.${userId},addressee_id.eq.${userId}`);
 
-      if (cancelled) return;
-      if (fError) {
-        console.error(fError);
-        setError('Could not load your friends. Check your connection and try again.');
-        setLoading(false);
-        return;
-      }
+      if (fsError) throw fsError;
 
-      const fList = (friendshipData as Friendship[]) ?? [];
-      setFriendships(fList);
+      const rows = (friendships ?? []) as FriendshipRow[];
 
-      const otherIds = fList.map((f) =>
-        f.requester_id === currentUserId ? f.addressee_id : f.requester_id
+      const acceptedRows = rows.filter((r) => r.status === 'accepted');
+      const incomingRows = rows.filter(
+        (r) => r.status === 'pending' && r.addressee_id === userId
       );
-      if (otherIds.length > 0) {
-        const { data: profileData, error: pError } = await supabase
+      const outgoingRows = rows.filter(
+        (r) => r.status === 'pending' && r.requester_id === userId
+      );
+
+      const friendIds = acceptedRows.map((r) =>
+        r.requester_id === userId ? r.addressee_id : r.requester_id
+      );
+      const incomingIds = incomingRows.map((r) => r.requester_id);
+      const outgoingIds = outgoingRows.map((r) => r.addressee_id);
+
+      const allProfileIds = Array.from(
+        new Set([...friendIds, ...incomingIds, ...outgoingIds])
+      );
+
+      // 2. Профили всех связанных пользователей
+      const profilesMap = new Map<string, Profile>();
+      if (allProfileIds.length > 0) {
+        const { data: profiles, error: profError } = await supabase
           .from('profiles')
           .select('*')
-          .in('id', otherIds);
-        if (!cancelled && !pError && profileData) {
-          setProfiles((prev) => {
-            const next = { ...prev };
-            (profileData as Profile[]).forEach((p) => {
-              next[p.id] = p;
-            });
-            return next;
-          });
-        }
-      }
+          .in('id', allProfileIds);
 
-      const { data: locationData, error: lError } = await supabase
-        .from('locations')
-        .select('*')
-        .neq('user_id', currentUserId);
+        if (profError) throw profError;
 
-      if (!cancelled && !lError && locationData) {
-        setLocations((prev) => {
-          const next = { ...prev };
-          (locationData as LocationRow[]).forEach((l) => {
-            next[l.user_id] = l;
-          });
-          return next;
+        (profiles ?? []).forEach((p) => {
+          const profile = p as Profile;
+          profilesMap.set(profile.id, profile);
         });
       }
 
-      if (!cancelled) setLoading(false);
-    };
+      // 3. Локации друзей
+      const nextLocations: Record<string, LocationRow> = {};
+      if (friendIds.length > 0) {
+        const { data: locs, error: locError } = await supabase
+          .from('locations')
+          .select('*')
+          .in('user_id', friendIds);
 
-    loadAll();
-    return () => {
-      cancelled = true;
-    };
-  }, [currentUserId]);
+        if (locError) throw locError;
+
+        (locs ?? []).forEach((loc) => {
+          const l = loc as LocationRow;
+          nextLocations[l.user_id] = l;
+        });
+      }
+
+      setLocations(nextLocations);
+
+      // 4. Собираем списки
+      const nextFriends: FriendWithMeta[] = acceptedRows
+        .map((row) => {
+          const otherId =
+            row.requester_id === userId ? row.addressee_id : row.requester_id;
+          const profile = profilesMap.get(otherId);
+          if (!profile) return null;
+          return {
+            friendship_id: row.id,
+            profile,
+            location: nextLocations[otherId] ?? null,
+          };
+        })
+        .filter((v): v is FriendWithMeta => v !== null);
+
+      const nextIncoming: FriendRequest[] = incomingRows
+        .map((row) => {
+          const profile = profilesMap.get(row.requester_id);
+          if (!profile) return null;
+          return { id: row.id, profile };
+        })
+        .filter((v): v is FriendRequest => v !== null);
+
+      const nextOutgoing: FriendRequest[] = outgoingRows
+        .map((row) => {
+          const profile = profilesMap.get(row.addressee_id);
+          if (!profile) return null;
+          return { id: row.id, profile };
+        })
+        .filter((v): v is FriendRequest => v !== null);
+
+      setFriends(nextFriends);
+      setIncoming(nextIncoming);
+      setOutgoing(nextOutgoing);
+    } catch (err) {
+      console.error('useFriends loadAll error:', err);
+      const message =
+        err instanceof Error ? err.message : 'Ошибка загрузки друзей';
+      setError(message);
+    } finally {
+      setLoading(false);
+    }
+  }, [userId]);
 
   useEffect(() => {
+    void loadAll();
+  }, [loadAll]);
+
+  // Realtime: обновление друзей и их локаций
+  useEffect(() => {
+    if (!userId) return;
+
     const channel = supabase
-      .channel(`friends-${currentUserId}`)
+      .channel(`friends-realtime-${userId}`)
       .on(
         'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'friendships',
-          filter: `requester_id=eq.${currentUserId}`,
-        },
-        () => undefined
-      )
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'friendships',
-          filter: `addressee_id=eq.${currentUserId}`,
-        },
-        (payload) => {
-          const row = payload.new as Friendship | null;
-          const oldRow = payload.old as Friendship | null;
-          setFriendships((prev) => {
-            if (payload.eventType === 'INSERT' && row) {
-              if (handledRef.current.has(row.id)) return prev;
-              handledRef.current.add(row.id);
-              loadProfiles([row.requester_id, row.addressee_id]);
-              if (row.status === 'pending' && row.addressee_id === currentUserId) {
-                toast.info('You have a new friend request!');
-              }
-              return [...prev, row];
-            }
-            if (payload.eventType === 'UPDATE' && row) {
-              return prev.map((f) => (f.id === row.id ? row : f));
-            }
-            if (payload.eventType === 'DELETE' && oldRow) {
-              return prev.filter((f) => f.id !== oldRow.id);
-            }
-            return prev;
-          });
+        { event: '*', schema: 'public', table: 'friendships' },
+        () => {
+          void loadAll();
         }
       )
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'locations' },
         (payload) => {
-          const newRow = payload.new as LocationRow | null;
-          const oldRow = payload.old as LocationRow | null;
+          const row = (payload.new ?? payload.old) as LocationRow | undefined;
+          if (!row || !row.user_id) return;
+
           setLocations((prev) => {
-            const next = { ...prev };
-            if (payload.eventType === 'DELETE' && oldRow) {
-              delete next[oldRow.user_id];
-            } else if (newRow) {
-              next[newRow.user_id] = newRow;
+            if (payload.eventType === 'DELETE') {
+              const copy = { ...prev };
+              delete copy[row.user_id];
+              return copy;
             }
-            return next;
+            return { ...prev, [row.user_id]: row };
           });
+
+          setFriends((prev) =>
+            prev.map((f) =>
+              f.profile.id === row.user_id
+                ? {
+                    ...f,
+                    location:
+                      payload.eventType === 'DELETE' ? null : row,
+                  }
+                : f
+            )
+          );
         }
       )
       .subscribe();
 
     return () => {
-      supabase.removeChannel(channel);
+      void supabase.removeChannel(channel);
     };
-  }, [currentUserId]);
+  }, [userId, loadAll]);
 
   const acceptRequest = useCallback(
-    async (friendshipId: string) => {
-      const { error: err } = await supabase
+    async (requestId: string) => {
+      const { error: updError } = await supabase
         .from('friendships')
-        .update({ status: 'accepted', updated_at: new Date().toISOString() })
-        .eq('id', friendshipId);
-      if (err) {
-        toast.error('Could not accept request. Try again.');
-        console.error(err);
-      } else {
-        toast.success('Friend added!');
+        .update({ status: 'accepted' })
+        .eq('id', requestId);
+
+      if (updError) {
+        setError(updError.message);
+        return;
       }
+      await loadAll();
     },
-    []
+    [loadAll]
   );
 
-  const declineRequest = useCallback(async (friendshipId: string) => {
-    const { error: err } = await supabase
-      .from('friendships')
-      .delete()
-      .eq('id', friendshipId);
-    if (err) {
-      toast.error('Could not decline request. Try again.');
-      console.error(err);
-    }
-  }, []);
+  const declineRequest = useCallback(
+    async (requestId: string) => {
+      const { error: delError } = await supabase
+        .from('friendships')
+        .delete()
+        .eq('id', requestId);
 
-  const removeFriend = useCallback(async (friendshipId: string) => {
-    const { error: err } = await supabase
-      .from('friendships')
-      .delete()
-      .eq('id', friendshipId);
-    if (err) {
-      toast.error('Could not remove friend. Try again.');
-      console.error(err);
-    } else {
-      toast.info('Friend removed.');
-    }
-  }, []);
+      if (delError) {
+        setError(delError.message);
+        return;
+      }
+      await loadAll();
+    },
+    [loadAll]
+  );
 
-  const friends: FriendWithMeta[] = friendships
-    .filter((f) => f.status === 'accepted')
-    .map((f) => {
-      const otherId = f.requester_id === currentUserId ? f.addressee_id : f.requester_id;
-      return {
-        friendshipId: f.id,
-        since: f.updated_at,
-        profile:
-          profiles[otherId] ??
-          ({
-            id: otherId,
-            username: 'loading…',
-            display_name: 'Loading…',
-            avatar_color: '#94a3b8',
-            created_at: '',
-          } as Profile),
-        location: locations[otherId] ?? null,
-      };
-    });
+  const removeFriend = useCallback(
+    async (friendIdOrFriendshipId: string) => {
+      if (!userId) return;
 
-  const incoming: FriendRequest[] = friendships
-    .filter((f) => f.status === 'pending' && f.addressee_id === currentUserId)
-    .map((f) => ({
-      friendshipId: f.id,
-      createdAt: f.created_at,
-      profile:
-        profiles[f.requester_id] ??
-        ({
-          id: f.requester_id,
-          username: 'loading…',
-          display_name: 'Loading…',
-          avatar_color: '#94a3b8',
-          created_at: '',
-        } as Profile),
-    }));
+      const { error: delError } = await supabase
+        .from('friendships')
+        .delete()
+        .or(
+          `id.eq.${friendIdOrFriendshipId},` +
+            `and(requester_id.eq.${userId},addressee_id.eq.${friendIdOrFriendshipId}),` +
+            `and(requester_id.eq.${friendIdOrFriendshipId},addressee_id.eq.${userId})`
+        );
 
-  const outgoing: FriendRequest[] = friendships
-    .filter((f) => f.status === 'pending' && f.requester_id === currentUserId)
-    .map((f) => ({
-      friendshipId: f.id,
-      createdAt: f.created_at,
-      profile:
-        profiles[f.addressee_id] ??
-        ({
-          id: f.addressee_id,
-          username: 'loading…',
-          display_name: 'Loading…',
-          avatar_color: '#94a3b8',
-          created_at: '',
-        } as Profile),
-    }));
+      if (delError) {
+        setError(delError.message);
+        return;
+      }
+      await loadAll();
+    },
+    [userId, loadAll]
+  );
 
   return {
     friends,
