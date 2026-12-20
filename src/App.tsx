@@ -4,7 +4,7 @@ import { ThemeProvider, ThemeToggle } from './components/ThemeToggle';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { AuthScreen } from './components/AuthScreen';
 import { ProfileSetup } from './components/ProfileSetup';
-import { MapView } from './components/MapView'; // ✅ именованный импорт
+import MapView from './components/MapView';
 import { FriendList } from './components/FriendList';
 import { AddFriendModal } from './components/AddFriendModal';
 import { BottomSheet } from './components/BottomSheet';
@@ -22,7 +22,6 @@ import {
   AlertCircle,
 } from 'lucide-react';
 import { Button } from './components/ui/button';
-import type { Profile } from './lib/types';
 
 const UPSERT_INTERVAL_MS = 12000;
 const SIGNIFICANT_MOVE_METERS = 50;
@@ -74,9 +73,7 @@ function AppRoutes() {
 
 function MainApp() {
   const { session, profile } = useAuth();
-  // ✅ После проверки в AppRoutes profile гарантированно не null
-  const safeProfile = profile as Profile;
-  const userId = session!.user.id;
+  const userId = session?.user.id ?? '';
 
   const { position, permission, errorMsg, request } = useGeolocation();
   const {
@@ -105,6 +102,7 @@ function MainApp() {
 
   const pushLocation = useCallback(
     async (coords: { latitude: number; longitude: number; accuracy: number | null }) => {
+      if (!userId) return;
       const { error } = await supabase.from('locations').upsert(
         {
           user_id: userId,
@@ -147,7 +145,10 @@ function MainApp() {
 
   const centerOnMe = () => {
     if (position) {
-      setRecenterTarget({ latitude: position.latitude, longitude: position.longitude });
+      setRecenterTarget({
+        latitude: position.latitude,
+        longitude: position.longitude,
+      });
     }
   };
 
@@ -162,16 +163,14 @@ function MainApp() {
     window.location.reload();
   };
 
-  // ✅ Фильтруем друзей с локацией — MapView ожидает location не null
-  const friendsWithLocation = friends.filter(
-    (f): f is typeof f & { location: NonNullable<typeof f.location> } =>
-      Boolean(f.location)
-  );
+  if (!session || !profile) {
+    return null;
+  }
 
   return (
     <div className="relative h-screen w-full overflow-hidden bg-background">
       <MapView
-        friends={friendsWithLocation}
+        friends={friends}
         me={position}
         recenterTarget={recenterTarget}
         onRecenter={centerOnMe}
@@ -180,13 +179,13 @@ function MainApp() {
       <header className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center justify-between p-4">
         <div className="pointer-events-auto flex items-center gap-3 rounded-2xl glass-strong px-4 py-2 shadow-soft">
           <UserAvatar
-            name={safeProfile.display_name}
-            color={safeProfile.avatar_color}
+            name={profile.display_name}
+            color={profile.avatar_color}
             size="sm"
           />
           <div className="leading-tight">
-            <p className="text-sm font-semibold">{safeProfile.display_name}</p>
-            <p className="text-xs text-muted-foreground">@{safeProfile.username}</p>
+            <p className="text-sm font-semibold">{profile.display_name}</p>
+            <p className="text-xs text-muted-foreground">@{profile.username}</p>
           </div>
         </div>
 
@@ -196,9 +195,17 @@ function MainApp() {
             variant="secondary"
             size="icon"
             onClick={toggleSharing}
-            title={sharing ? 'Остановить передачу геолокации' : 'Начать передачу геолокации'}
+            title={
+              sharing
+                ? 'Остановить передачу геолокации'
+                : 'Начать передачу геолокации'
+            }
           >
-            {sharing ? <Share2 className="h-5 w-5" /> : <ShieldOff className="h-5 w-5" />}
+            {sharing ? (
+              <Share2 className="h-5 w-5" />
+            ) : (
+              <ShieldOff className="h-5 w-5" />
+            )}
           </Button>
           <Button
             variant="secondary"
@@ -266,7 +273,7 @@ function MainApp() {
             friends={friends}
             incoming={incoming}
             outgoing={outgoing}
-            profile={safeProfile}
+            profile={profile}
             onAccept={acceptRequest}
             onDecline={declineRequest}
             onRemove={removeFriend}
