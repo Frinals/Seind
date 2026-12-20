@@ -4,7 +4,7 @@ import { ThemeProvider, ThemeToggle } from './components/ThemeToggle';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { AuthScreen } from './components/AuthScreen';
 import { ProfileSetup } from './components/ProfileSetup';
-import MapView from './components/MapView';
+import { MapView } from './components/MapView'; // ✅ именованный импорт
 import { FriendList } from './components/FriendList';
 import { AddFriendModal } from './components/AddFriendModal';
 import { BottomSheet } from './components/BottomSheet';
@@ -22,6 +22,7 @@ import {
   AlertCircle,
 } from 'lucide-react';
 import { Button } from './components/ui/button';
+import type { Profile } from './lib/types';
 
 const UPSERT_INTERVAL_MS = 12000;
 const SIGNIFICANT_MOVE_METERS = 50;
@@ -53,11 +54,19 @@ function AppRoutes() {
   }
 
   if (!session) {
-    return <AuthScreen />;
+    return <AuthScreen onProfileCreated={() => window.location.reload()} />;
   }
 
   if (!profile) {
-    return <ProfileSetup onComplete={() => window.location.reload()} />;
+    const meta = session.user.user_metadata ?? {};
+    return (
+      <ProfileSetup
+        userId={session.user.id}
+        suggestedUsername={meta.username ?? ''}
+        suggestedDisplayName={meta.display_name ?? ''}
+        onComplete={() => window.location.reload()}
+      />
+    );
   }
 
   return <MainApp />;
@@ -65,10 +74,11 @@ function AppRoutes() {
 
 function MainApp() {
   const { session, profile } = useAuth();
+  // ✅ После проверки в AppRoutes profile гарантированно не null
+  const safeProfile = profile as Profile;
   const userId = session!.user.id;
 
   const { position, permission, errorMsg, request } = useGeolocation();
-
   const {
     friends,
     incoming,
@@ -105,7 +115,6 @@ function MainApp() {
         },
         { onConflict: 'user_id' }
       );
-
       if (error) {
         console.error('Failed to share location', error);
         toast.error('Не удалось обновить геолокацию. Повторим позже…');
@@ -123,7 +132,6 @@ function MainApp() {
     const movedEnough =
       !last || haversineMeters(last.coords, position) >= SIGNIFICANT_MOVE_METERS;
     const staleEnough = !last || now - last.at >= UPSERT_INTERVAL_MS;
-
     if (movedEnough || staleEnough) {
       void pushLocation(position);
     }
@@ -132,19 +140,14 @@ function MainApp() {
   const toggleSharing = () => {
     setSharing((prev) => {
       const next = !prev;
-      if (next && position) {
-        void pushLocation(position);
-      }
+      if (next && position) void pushLocation(position);
       return next;
     });
   };
 
   const centerOnMe = () => {
     if (position) {
-      setRecenterTarget({
-        latitude: position.latitude,
-        longitude: position.longitude,
-      });
+      setRecenterTarget({ latitude: position.latitude, longitude: position.longitude });
     }
   };
 
@@ -159,7 +162,8 @@ function MainApp() {
     window.location.reload();
   };
 
-  const friendsWithLocation = (friends ?? []).filter(
+  // ✅ Фильтруем друзей с локацией — MapView ожидает location не null
+  const friendsWithLocation = friends.filter(
     (f): f is typeof f & { location: NonNullable<typeof f.location> } =>
       Boolean(f.location)
   );
@@ -176,32 +180,26 @@ function MainApp() {
       <header className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center justify-between p-4">
         <div className="pointer-events-auto flex items-center gap-3 rounded-2xl glass-strong px-4 py-2 shadow-soft">
           <UserAvatar
-            name={profile.display_name}
-            color={profile.avatar_color}
+            name={safeProfile.display_name}
+            color={safeProfile.avatar_color}
             size="sm"
           />
           <div className="leading-tight">
-            <p className="text-sm font-semibold">{profile.display_name}</p>
-            <p className="text-xs text-muted-foreground">@{profile.username}</p>
+            <p className="text-sm font-semibold">{safeProfile.display_name}</p>
+            <p className="text-xs text-muted-foreground">@{safeProfile.username}</p>
           </div>
         </div>
 
         <div className="pointer-events-auto flex items-center gap-2">
           <ThemeToggle />
-
           <Button
             variant="secondary"
             size="icon"
             onClick={toggleSharing}
             title={sharing ? 'Остановить передачу геолокации' : 'Начать передачу геолокации'}
           >
-            {sharing ? (
-              <Share2 className="h-5 w-5" />
-            ) : (
-              <ShieldOff className="h-5 w-5" />
-            )}
+            {sharing ? <Share2 className="h-5 w-5" /> : <ShieldOff className="h-5 w-5" />}
           </Button>
-
           <Button
             variant="secondary"
             size="icon"
@@ -268,7 +266,7 @@ function MainApp() {
             friends={friends}
             incoming={incoming}
             outgoing={outgoing}
-            profile={profile}
+            profile={safeProfile}
             onAccept={acceptRequest}
             onDecline={declineRequest}
             onRemove={removeFriend}
