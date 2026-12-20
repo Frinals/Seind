@@ -15,6 +15,14 @@ interface UseGeolocationResult {
   request: () => void;
 }
 
+// Если геолокация недоступна, показываем центр Москвы, чтобы карта не была пустой
+const FALLBACK_COORDS: Coords = {
+  latitude: 55.7558,
+  longitude: 37.6173,
+  accuracy: null,
+  timestamp: Date.now(),
+};
+
 export function useGeolocation(): UseGeolocationResult {
   const [position, setPosition] = useState<Coords | null>(null);
   const [permission, setPermission] = useState<GeoPermissionState>('idle');
@@ -31,9 +39,11 @@ export function useGeolocation(): UseGeolocationResult {
   const startWatch = useCallback(() => {
     if (!('geolocation' in navigator)) {
       setPermission('unavailable');
-      setErrorMsg('Geolocation is not supported by this browser.');
+      setErrorMsg('Геолокация не поддерживается браузером.');
+      setPosition(FALLBACK_COORDS);
       return;
     }
+
     setPermission('loading');
     setErrorMsg(null);
 
@@ -51,14 +61,15 @@ export function useGeolocation(): UseGeolocationResult {
       (err) => {
         if (err.code === err.PERMISSION_DENIED) {
           setPermission('denied');
-          setErrorMsg('Location permission denied. Enable it in your browser settings.');
+          setErrorMsg('Доступ к геолокации запрещён. Разрешите его в настройках браузера.');
         } else if (err.code === err.POSITION_UNAVAILABLE) {
           setPermission('unavailable');
-          setErrorMsg('Location is currently unavailable.');
+          setErrorMsg('Местоположение сейчас недоступно.');
         } else {
           setPermission('unavailable');
-          setErrorMsg('Could not get your location. Try again.');
+          setErrorMsg('Не удалось определить местоположение.');
         }
+        setPosition(FALLBACK_COORDS);
         stopWatch();
       },
       { enableHighAccuracy: true, timeout: 15000, maximumAge: 5000 }
@@ -70,9 +81,7 @@ export function useGeolocation(): UseGeolocationResult {
     startWatch();
   }, [startWatch, stopWatch]);
 
-  useEffect(() => {
-    return () => stopWatch();
-  }, [stopWatch]);
+  useEffect(() => () => stopWatch(), [stopWatch]);
 
   return { position, permission, errorMsg, request };
 }
