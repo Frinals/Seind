@@ -1,216 +1,358 @@
 import { useState, type FormEvent } from 'react';
-import { MapPin, Loader2, ArrowRight } from 'lucide-react';
-import { Button } from './ui/button';
-import { Input } from './ui/input';
-import { Label } from './ui/label';
+import {
+  MapPin,
+  Mail,
+  Lock,
+  Eye,
+  EyeOff,
+  User,
+  ArrowRight,
+  Loader2,
+  Users,
+  ShieldCheck,
+  Navigation,
+  AlertCircle,
+  CheckCircle2,
+} from 'lucide-react';
 import { supabase } from '../lib/supabase';
 
-interface AuthScreenProps {
+export interface AuthScreenProps {
   onProfileCreated: () => void;
 }
 
+type Mode = 'signin' | 'signup';
+
 export function AuthScreen({ onProfileCreated }: AuthScreenProps) {
-  const [mode, setMode] = useState<'signin' | 'signup'>('signin');
+  const [mode, setMode] = useState<Mode>('signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [username, setUsername] = useState('');
   const [displayName, setDisplayName] = useState('');
+  const [username, setUsername] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [info, setInfo] = useState<string | null>(null);
 
-  const toggleMode = () => {
-    setMode((m) => (m === 'signin' ? 'signup' : 'signin'));
+  const switchMode = (next: Mode) => {
+    setMode(next);
     setError(null);
+    setInfo(null);
+  };
+
+  const translateError = (msg: string): string => {
+    const lower = msg.toLowerCase();
+    if (lower.includes('invalid login credentials')) {
+      return 'Неверный email или пароль. Если вы здесь впервые — переключитесь на «Регистрация».';
+    }
+    if (lower.includes('user already registered')) {
+      return 'Этот email уже зарегистрирован. Войдите в аккаунт.';
+    }
+    if (lower.includes('email not confirmed')) {
+      return 'Email не подтверждён. Подтвердите его в письме или отключите подтверждение в Supabase.';
+    }
+    if (lower.includes('password should be at least')) {
+      return 'Пароль должен быть не короче 6 символов.';
+    }
+    if (lower.includes('unable to validate email')) {
+      return 'Некорректный email.';
+    }
+    if (lower.includes('rate limit')) {
+      return 'Слишком много попыток. Подождите немного и повторите.';
+    }
+    if (lower.includes('failed to fetch') || lower.includes('network')) {
+      return 'Нет соединения с сервером. Проверьте интернет.';
+    }
+    return msg;
   };
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
+    setInfo(null);
 
-    if (mode === 'signup') {
-      if (username.trim().length < 3) {
-        setError('Username must be at least 3 characters.');
-        return;
-      }
-      if (displayName.trim().length < 2) {
-        setError('Please enter your display name.');
-        return;
-      }
-    }
-    if (password.length < 6) {
-      setError('Password must be at least 6 characters.');
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail || !password) {
+      setError('Заполните email и пароль.');
       return;
     }
 
-    setLoading(true);
-    try {
-      if (mode === 'signup') {
-        const uname = username.trim().toLowerCase();
-        const { error: dupError } = await supabase
-          .from('profiles')
-          .select('id')
-          .eq('username', uname)
-          .maybeSingle();
-        if (dupError) throw dupError;
+    if (mode === 'signup') {
+      const cleanUsername = username.trim().toLowerCase().replace(/[^a-z0-9_]/g, '');
+      if (cleanUsername.length < 3) {
+        setError('Имя пользователя (username) — минимум 3 символа (латиница, цифры, _).');
+        return;
+      }
+      if (displayName.trim().length < 2) {
+        setError('Укажите отображаемое имя (минимум 2 символа).');
+        return;
+      }
+      if (password.length < 6) {
+        setError('Пароль должен быть минимум 6 символов.');
+        return;
+      }
+    }
 
-        const { error: signUpError } = await supabase.auth.signUp({
-          email: email.trim(),
+    setLoading(true);
+
+    try {
+      if (mode === 'signin') {
+        const { error: signInError } = await supabase.auth.signInWithPassword({
+          email: cleanEmail,
           password,
-          options: {
-            data: { username: uname, display_name: displayName.trim() },
-          },
         });
-        if (signUpError) throw signUpError;
+        if (signInError) {
+          setError(translateError(signInError.message));
+          return;
+        }
         onProfileCreated();
       } else {
-        const { error: signInError } = await supabase.auth.signInWithPassword({
-          email: email.trim(),
+        const cleanUsername = username.trim().toLowerCase().replace(/[^a-z0-9_]/g, '');
+        const { data, error: signUpError } = await supabase.auth.signUp({
+          email: cleanEmail,
           password,
+          options: {
+            data: {
+              username: cleanUsername,
+              display_name: displayName.trim(),
+            },
+          },
         });
-        if (signInError) throw signInError;
+
+        if (signUpError) {
+          setError(translateError(signUpError.message));
+          return;
+        }
+
+        if (data.session) {
+          onProfileCreated();
+        } else {
+          setInfo(
+            'Аккаунт создан! Если вход не произошёл сразу, подтвердите email или отключите Confirm email в Supabase → Authentication → Providers → Email.'
+          );
+        }
       }
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Something went wrong. Try again.';
-      setError(message);
+      setError(err instanceof Error ? translateError(err.message) : 'Неизвестная ошибка');
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="relative flex min-h-dvh items-center justify-center overflow-hidden bg-gradient-to-br from-brand-600 via-brand-800 to-slate-950 dark:from-slate-950 dark:via-brand-950 dark:to-slate-950">
-      <div className="pointer-events-none absolute -left-32 -top-32 h-96 w-96 rounded-full bg-brand-400/30 blur-3xl" />
-      <div className="pointer-events-none absolute -bottom-40 -right-24 h-[28rem] w-[28rem] rounded-full bg-cyan-400/20 blur-3xl" />
+    <div className="relative h-[100dvh] w-full overflow-y-auto overflow-x-hidden bg-[#070b14] text-white">
+      {/* Фоновые свечения */}
+      <div className="pointer-events-none fixed inset-0 overflow-hidden">
+        <div className="absolute -left-24 -top-24 h-72 w-72 rounded-full bg-blue-600/25 blur-3xl" />
+        <div className="absolute -right-24 top-32 h-72 w-72 rounded-full bg-cyan-500/20 blur-3xl" />
+        <div className="absolute -bottom-24 left-1/3 h-72 w-72 rounded-full bg-indigo-600/20 blur-3xl" />
+      </div>
 
-      <div className="relative z-10 mx-auto flex w-full max-w-5xl flex-col items-center gap-12 px-6 py-12 lg:flex-row lg:justify-between">
-        <div className="max-w-md text-center lg:text-left">
-          <div className="mb-6 inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-4 py-1.5 text-sm text-white/90 backdrop-blur">
-            <MapPin className="h-4 w-4" />
-            Live friend locations
+      <div className="relative mx-auto flex min-h-full w-full max-w-md flex-col justify-center px-5 py-8 pb-12">
+        {/* Логотип и заголовок */}
+        <div className="mb-7 text-center">
+          <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl border border-white/15 bg-gradient-to-br from-blue-500 to-cyan-400 shadow-[0_10px_40px_rgba(56,189,248,0.35)]">
+            <MapPin className="h-8 w-8 text-white" />
           </div>
-          <h1 className="text-5xl font-bold tracking-tight text-white lg:text-6xl">
-            Nearby
+
+          <div className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-3 py-1 text-[11px] font-medium text-cyan-300 backdrop-blur">
+            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />
+            Live-карта друзей
+          </div>
+
+          <h1 className="mt-3 text-4xl font-extrabold tracking-tight">
+            Seind
           </h1>
-          <p className="mt-4 text-lg leading-relaxed text-white/80">
-            See where your friends are, right now. Share your spot, find each other, meet up
-            faster — all in real time on a live map.
+          <p className="mt-2 text-sm leading-relaxed text-slate-300">
+            Смотри, где сейчас друзья, делись геолокацией и встречайтесь быстрее — в реальном времени.
           </p>
-          <ul className="mt-8 space-y-3 text-left text-white/85">
-            {[
-              'Live map with friends’ real-time positions',
-              'Add friends by username or email',
-              'Private by default — you control sharing',
-            ].map((line) => (
-              <li key={line} className="flex items-start gap-3">
-                <span className="mt-1 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-white/15">
-                  <ArrowRight className="h-3 w-3 text-white" />
-                </span>
-                <span>{line}</span>
-              </li>
-            ))}
-          </ul>
         </div>
 
-        <div className="w-full max-w-md rounded-3xl border border-white/20 bg-white/10 p-8 shadow-float backdrop-blur-2xl dark:bg-slate-900/50">
-          <h2 className="text-2xl font-semibold text-white">
-            {mode === 'signin' ? 'Welcome back' : 'Create your account'}
+        {/* Преимущества */}
+        <div className="mb-6 grid grid-cols-3 gap-2">
+          <div className="rounded-2xl border border-white/10 bg-white/[0.04] p-3 text-center backdrop-blur">
+            <Navigation className="mx-auto mb-1.5 h-5 w-5 text-cyan-400" />
+            <p className="text-[11px] font-medium text-slate-200">Реальное время</p>
+          </div>
+          <div className="rounded-2xl border border-white/10 bg-white/[0.04] p-3 text-center backdrop-blur">
+            <Users className="mx-auto mb-1.5 h-5 w-5 text-blue-400" />
+            <p className="text-[11px] font-medium text-slate-200">Круг друзей</p>
+          </div>
+          <div className="rounded-2xl border border-white/10 bg-white/[0.04] p-3 text-center backdrop-blur">
+            <ShieldCheck className="mx-auto mb-1.5 h-5 w-5 text-emerald-400" />
+            <p className="text-[11px] font-medium text-slate-200">Приватность</p>
+          </div>
+        </div>
+
+        {/* Карточка формы */}
+        <div className="rounded-3xl border border-white/10 bg-slate-900/70 p-5 shadow-2xl backdrop-blur-xl">
+          {/* Переключатель Вход / Регистрация */}
+          <div className="mb-5 grid grid-cols-2 rounded-2xl bg-black/40 p-1">
+            <button
+              type="button"
+              onClick={() => switchMode('signin')}
+              className={`rounded-xl py-2.5 text-sm font-semibold transition ${
+                mode === 'signin'
+                  ? 'bg-white text-slate-950 shadow'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              Вход
+            </button>
+            <button
+              type="button"
+              onClick={() => switchMode('signup')}
+              className={`rounded-xl py-2.5 text-sm font-semibold transition ${
+                mode === 'signup'
+                  ? 'bg-white text-slate-950 shadow'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              Регистрация
+            </button>
+          </div>
+
+          <h2 className="text-xl font-bold">
+            {mode === 'signin' ? 'С возвращением' : 'Создать аккаунт'}
           </h2>
-          <p className="mt-1 text-sm text-white/70">
+          <p className="mt-1 text-xs text-slate-400">
             {mode === 'signin'
-              ? 'Sign in to see your friends on the map.'
-              : 'Sign up and start sharing your spot.'}
+              ? 'Войдите, чтобы увидеть друзей на карте.'
+              : 'Заполните данные — и вы сразу попадёте на карту.'}
           </p>
 
-          <form onSubmit={handleSubmit} className="mt-6 space-y-4">
+          <form onSubmit={handleSubmit} className="mt-5 space-y-4">
             {mode === 'signup' && (
               <>
-                <div className="space-y-1.5">
-                  <Label htmlFor="displayName" className="text-white/90">
-                    Display name
-                  </Label>
-                  <Input
-                    id="displayName"
-                    value={displayName}
-                    onChange={(e) => setDisplayName(e.target.value)}
-                    placeholder="Alex Rivera"
-                    required
-                    maxLength={40}
-                    className="border-white/20 bg-white/10 text-white placeholder:text-white/40"
-                  />
+                <div>
+                  <label className="mb-1.5 block text-xs font-medium text-slate-300">
+                    Отображаемое имя
+                  </label>
+                  <div className="relative">
+                    <User className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                    <input
+                      type="text"
+                      value={displayName}
+                      onChange={(e) => setDisplayName(e.target.value)}
+                      placeholder="Например, Максим"
+                      autoComplete="name"
+                      className="w-full rounded-2xl border border-white/10 bg-black/30 py-3 pl-10 pr-4 text-sm text-white placeholder:text-slate-500 outline-none transition focus:border-cyan-400/60 focus:ring-2 focus:ring-cyan-400/20"
+                    />
+                  </div>
                 </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="username" className="text-white/90">
-                    Username
-                  </Label>
-                  <Input
-                    id="username"
-                    value={username}
-                    onChange={(e) => setUsername(e.target.value.replace(/\s/g, '').toLowerCase())}
-                    placeholder="alexr"
-                    required
-                    maxLength={24}
-                    className="border-white/20 bg-white/10 text-white placeholder:text-white/40"
-                  />
+
+                <div>
+                  <label className="mb-1.5 block text-xs font-medium text-slate-300">
+                    Имя пользователя (@username)
+                  </label>
+                  <div className="relative">
+                    <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-sm text-slate-400">
+                      @
+                    </span>
+                    <input
+                      type="text"
+                      value={username}
+                      onChange={(e) => setUsername(e.target.value)}
+                      placeholder="maksim"
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                      className="w-full rounded-2xl border border-white/10 bg-black/30 py-3 pl-8 pr-4 text-sm text-white placeholder:text-slate-500 outline-none transition focus:border-cyan-400/60 focus:ring-2 focus:ring-cyan-400/20"
+                    />
+                  </div>
                 </div>
               </>
             )}
-            <div className="space-y-1.5">
-              <Label htmlFor="email" className="text-white/90">
+
+            <div>
+              <label className="mb-1.5 block text-xs font-medium text-slate-300">
                 Email
-              </Label>
-              <Input
-                id="email"
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="you@example.com"
-                required
-                className="border-white/20 bg-white/10 text-white placeholder:text-white/40"
-              />
+              </label>
+              <div className="relative">
+                <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="name@example.com"
+                  autoComplete="email"
+                  autoCapitalize="none"
+                  className="w-full rounded-2xl border border-white/10 bg-black/30 py-3 pl-10 pr-4 text-sm text-white placeholder:text-slate-500 outline-none transition focus:border-cyan-400/60 focus:ring-2 focus:ring-cyan-400/20"
+                />
+              </div>
             </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="password" className="text-white/90">
-                Password
-              </Label>
-              <Input
-                id="password"
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••"
-                required
-                minLength={6}
-                className="border-white/20 bg-white/10 text-white placeholder:text-white/40"
-              />
+
+            <div>
+              <label className="mb-1.5 block text-xs font-medium text-slate-300">
+                Пароль
+              </label>
+              <div className="relative">
+                <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Минимум 6 символов"
+                  autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
+                  className="w-full rounded-2xl border border-white/10 bg-black/30 py-3 pl-10 pr-11 text-sm text-white placeholder:text-slate-500 outline-none transition focus:border-cyan-400/60 focus:ring-2 focus:ring-cyan-400/20"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-white"
+                  aria-label="Показать пароль"
+                >
+                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
             </div>
 
             {error && (
-              <p className="rounded-xl border border-red-300/40 bg-red-500/20 px-4 py-2.5 text-sm text-red-100">
-                {error}
-              </p>
+              <div className="flex items-start gap-2 rounded-2xl border border-red-500/30 bg-red-500/10 px-3.5 py-3 text-xs text-red-300">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>{error}</span>
+              </div>
             )}
 
-            <Button
+            {info && (
+              <div className="flex items-start gap-2 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-3 text-xs text-emerald-300">
+                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>{info}</span>
+              </div>
+            )}
+
+            <button
               type="submit"
               disabled={loading}
-              className="h-11 w-full rounded-xl bg-white text-base font-semibold text-slate-900 hover:bg-white/90"
+              className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-blue-500 to-cyan-400 py-3.5 text-sm font-bold text-slate-950 shadow-[0_8px_30px_rgba(56,189,248,0.35)] transition hover:brightness-110 active:scale-[0.99] disabled:opacity-60"
             >
-              {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              {mode === 'signin' ? 'Sign in' : 'Create account'}
-            </Button>
+              {loading ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Подождите…
+                </>
+              ) : (
+                <>
+                  {mode === 'signin' ? 'Войти' : 'Зарегистрироваться'}
+                  <ArrowRight className="h-4 w-4" />
+                </>
+              )}
+            </button>
           </form>
 
-          <p className="mt-5 text-center text-sm text-white/70">
-            {mode === 'signin' ? "Don't have an account? " : 'Already have an account? '}
+          <p className="mt-4 text-center text-xs text-slate-400">
+            {mode === 'signin' ? 'Нет аккаунта? ' : 'Уже есть аккаунт? '}
             <button
               type="button"
-              onClick={toggleMode}
-              className="font-semibold text-white underline underline-offset-4 hover:text-white/90"
+              onClick={() => switchMode(mode === 'signin' ? 'signup' : 'signin')}
+              className="font-semibold text-cyan-400 hover:underline"
             >
-              {mode === 'signin' ? 'Sign up' : 'Sign in'}
+              {mode === 'signin' ? 'Создать бесплатно' : 'Войти'}
             </button>
           </p>
         </div>
+
+        <p className="mt-5 text-center text-[11px] leading-relaxed text-slate-500">
+          Ваше местоположение видят только друзья. Передачу геолокации можно выключить в любой момент.
+        </p>
       </div>
     </div>
   );
