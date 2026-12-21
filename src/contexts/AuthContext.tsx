@@ -1,19 +1,21 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useState,
+  type ReactNode,
+} from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabase';
 import type { Profile } from '../lib/types';
 
-interface AuthContextValue {
+interface AuthContextType {
   session: Session | null;
   profile: Profile | null;
   loading: boolean;
 }
 
-const AuthContext = createContext<AuthContextValue>({
-  session: null,
-  profile: null,
-  loading: true,
-});
+const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
@@ -21,14 +23,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => {
-      setSession(data.session);
-      if (!data.session) setLoading(false);
+    // 1. Текущая сессия
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      setSession(session);
+      if (session) {
+        fetchProfile(session.user.id);
+      } else {
+        setLoading(false);
+      }
     });
 
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, nextSession) => {
-      setSession(nextSession);
-      if (!nextSession) {
+    // 2. Подписка на изменения авторизации
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      setSession(session);
+      if (session) {
+        fetchProfile(session.user.id);
+      } else {
         setProfile(null);
         setLoading(false);
       }
@@ -37,37 +49,33 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => subscription.unsubscribe();
   }, []);
 
-  useEffect(() => {
-    if (!session) return;
-    let cancelled = false;
+  async function fetchProfile(userId: string) {
+    const { data, error } = await supabase
+      .from('profiles')
+      .select('*')
+      .eq('id', userId)
+      .single();
 
-    const loadProfile = async () => {
-      const { data, error } = await supabase
-        .from('profiles')
-        .select('*')
-        .eq('id', session.user.id)
-        .maybeSingle();
-
-      if (cancelled) return;
-      if (error) {
-        console.error('Failed to load profile', error);
-      } else {
-        setProfile(data);
-      }
-      setLoading(false);
-    };
-
-    loadProfile();
-    return () => {
-      cancelled = true;
-    };
-  }, [session?.user.id]);
+    if (error) {
+      console.error('Ошибка загрузки профиля:', error);
+      setProfile(null);
+    } else {
+      setProfile(data as Profile);
+    }
+    setLoading(false);
+  }
 
   return (
-    <AuthContext.Provider value={{ session, profile, loading }}>{children}</AuthContext.Provider>
+    <AuthContext.Provider value={{ session, profile, loading }}>
+      {children}
+    </AuthContext.Provider>
   );
 }
 
 export function useAuth() {
-  return useContext(AuthContext);
+  const ctx = useContext(AuthContext);
+  if (!ctx) {
+    throw new Error('useAuth должен использоваться внутри AuthProvider');
+  }
+  return ctx;
 }
